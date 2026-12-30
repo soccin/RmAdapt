@@ -3,7 +3,10 @@
 # checkSlurmRuns.sh
 #
 # Report whether every rmAdapt.sh run in the current directory worked.
-# Only reads files. See usage() below.
+# Only reads files. See usage() below and README.md.
+#
+# It uses the DONE files, summaries and logs that rmAdapt.sh writes, not
+# sacct, so it still works after SLURM has dropped its job records.
 #
 
 set -euo pipefail
@@ -19,7 +22,7 @@ An R1 is done if rmAdapt.sh wrote its STEM.rmAdapt.DONE file.
   LIST  Optional file that contains the R1 paths, such as a sample sheet.
         Every *_R1_*.fastq.gz or .fq.gz path in it must be done.
         Without it, only runs that left output or a log in SLM/ are checked.
-        Queued jobs and runs whose log was deleted are then not seen.
+        Queued jobs and failed runs whose log was deleted are then not seen.
 
   FAILED      the run reported an error; see the log named on the line
   UNFINISHED  the run is still going, or was killed
@@ -47,10 +50,11 @@ LIST=${1:-}
 
 declare -A expected=()  # R1 path -> 1
 declare -A finished=()  # R1 path -> 1 if the run worked
-declare -A run_log=()   # R1 path -> last log of a run that did not finish
+declare -A run_log=()   # R1 path -> last log of a run that did not work
 
-# Each finished run has a summary, and a DONE file beside it. Runs made before
-# the DONE file existed end their log with the output directory instead.
+# Each finished run has a summary, and a DONE file beside it. A summary alone is
+# not enough, because it is written before the FASTQ files are renamed. Runs of
+# v1.0.0 have no DONE file; their log ends with the output directory instead.
 while IFS= read -r -d '' file; do
     base=${file%.summary.tsv}
     r1=$(awk -F '\t' 'NR == 2 { print $2 }' "$file")
