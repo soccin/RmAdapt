@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=rmAdapt
-#SBATCH --output=rmAdapt_%j.out
+#SBATCH --output=SLM/rmAdapt_%j.out
 #SBATCH --partition=cpushort,cmobic_short
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
