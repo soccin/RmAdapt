@@ -4,6 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
+Current version: 1.0.0 (tag `v1.0.0` on `master`).
+
 `rmAdapt.sh` removes every read pair that contains adapter from paired-end
 FASTQ files. It does not trim: kept reads are byte-for-byte unchanged.
 `README.md` is the user documentation (options, outputs, kit detection,
@@ -82,6 +84,10 @@ comparison:
   `install_chelae.sh`, the `CHELAE` default and version check in
   `rmAdapt.sh`, and the README in the install directory, then rerunning the
   suite, because the default trim settings may differ between versions.
+- The version of `rmAdapt.sh` itself is separate from the chelae version.
+  It is written in `rmAdapt.sh` (header comment and `RMADAPT_VERSION`),
+  `README.md` and this file. Change all of them together, then tag
+  `master` with `vX.Y.Z`.
 - The script runs both directly and under `sbatch` from the same file.
   Under SLURM `$0` is a spool copy, so it finds its directory with
   `SDIR=${SBATCH_SCRIPT_DIR:-$(dirname "$(readlink -f "$0")")}`. A wrapper

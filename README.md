@@ -1,5 +1,7 @@
 # RmAdapt
 
+Version 1.0.0
+
 Removes read pairs that contain adapter from paired-end FASTQ files. A pair
 is dropped when chelae finds adapter in either mate. Kept reads are not
 modified.
@@ -39,9 +41,9 @@ there, so the step is needed only for a new version or location.
 | `-c LEVEL` | Output compression level, 1 to 12 | 1 |
 | `CHELAE` (environment) | Path to the chelae binary | `/usersoftware/core001/common/RHEL_8/chelae/0.3.0/bin/chelae` |
 
-Put all options before R1. `-h` prints the usage text. The exit status is 0
-on success, 2 for a usage error and 1 for most other failures. A run stopped
-by a signal exits with 128 plus the signal number.
+Put all options before R1. `-h` prints the version and the usage text. The
+exit status is 0 on success, 2 for a usage error and 1 for most other
+failures. A run stopped by a signal exits with 128 plus the signal number.
 
 Each call handles one R1/R2 pair. Run lanes of one sample as separate calls;
 they can share an output directory.
@@ -75,7 +77,7 @@ The part of the R1 path below its `FASTQ` directory is rebuilt under
 | `STEM.rmAdapt.summary.tsv` | Header and one row: stem, R1 and R2 paths, read length, adapter option and how it was chosen, pairs in, kept and discarded, percent discarded, chelae version |
 | `STEM.rmAdapt.metrics.tsv` | chelae's own metrics |
 | `STEM.rmAdapt.json` | fastp-format report, readable by MultiQC |
-| `STEM.rmAdapt.log` | Detection report, chelae log, command, version |
+| `STEM.rmAdapt.log` | rmAdapt.sh and chelae versions, detection report, command, chelae log |
 
 `STEM` is the R1 file name without `_R1` and without the extension:
 `A_S1_L001_R1_001.fastq.gz` gives `A_S1_L001_001`.
