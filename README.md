@@ -1,1 +1,165 @@
 # RmAdapt
+
+Version 1.0.0
+
+Removes read pairs that contain adapter from paired-end FASTQ files. A pair
+is dropped when chelae finds adapter in either mate. Kept reads are not
+modified.
+
+chelae has no discard option. `rmAdapt.sh` trims adapters with the minimum
+length set to the full read length and all other trimming turned off, so
+every pair that loses at least one base is dropped. After the run the script
+checks chelae's base counts to confirm that no kept read was shortened.
+
+## Requirements
+
+- Paired-end, untrimmed FASTQ with one read length, the same in R1 and R2.
+  File names must end in `.fastq.gz` or `.fq.gz`, and R1 and R2 must have
+  different file names.
+- chelae 0.3.0. The script refuses any other version.
+- Bash and `/localscratch` on the node.
+
+## Install chelae
+
+    ./install_chelae.sh
+
+This builds chelae 0.3.0 with cargo (no conda) and installs it in
+`/usersoftware/core001/common/RHEL_8/chelae/0.3.0`. It stops and changes
+nothing if that directory already exists. This version is already installed
+there, so the step is needed only for a new version or location.
+
+## Usage
+
+    rmAdapt.sh [-k KIT] [-t THREADS] [-c LEVEL] [-o OUTDIR] R1.fastq.gz [R2.fastq.gz]
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `R2.fastq.gz` | Second mate | R1 file name with `_R1_` replaced by `_R2_`, in the same directory |
+| `-o OUTDIR` | Output directory | `$PWD/FASTQ/<R1 path after its FASTQ directory>` |
+| `-k KIT` | Skip detection and use this kit: `truseq`, `nextera`, `small-rna`, `aviti`, `mgi` | detect |
+| `-t THREADS` | chelae worker threads | `SLURM_CPUS_PER_TASK` if set, else 8 |
+| `-c LEVEL` | Output compression level, 1 to 12 | 1 |
+| `CHELAE` (environment) | Path to the chelae binary | `/usersoftware/core001/common/RHEL_8/chelae/0.3.0/bin/chelae` |
+
+Put all options before R1. `-h` prints the version and the usage text. The
+exit status is 0 on success, 2 for a usage error and 1 for most other
+failures. A run stopped by a signal exits with 128 plus the signal number.
+
+Each call handles one R1/R2 pair. Run lanes of one sample as separate calls;
+they can share an output directory.
+
+### Finding R2
+
+If R2 is omitted, the last `_R1_` in the R1 file name (not in the directory
+part) is replaced by `_R2_`: `A_S1_L001_R1_001.fastq.gz` gives
+`A_S1_L001_R2_001.fastq.gz`. The script stops if the name has no `_R1_` or
+the R2 file does not exist.
+
+### Default output directory
+
+The part of the R1 path below its `FASTQ` directory is rebuilt under
+`$PWD/FASTQ`:
+
+    R1      /some/where/FASTQ/RUN_123/Project_1/Sample_A/A_S1_L001_R1_001.fastq.gz
+    PWD     /scratch/core001/bic/socci/WORK/proj
+    OUTDIR  /scratch/core001/bic/socci/WORK/proj/FASTQ/RUN_123/Project_1/Sample_A
+
+- The path is used as typed, made absolute. Symlinks are not resolved.
+- If the path has more than one `FASTQ` component, the last one is used.
+- If it has none, the script stops and asks for `-o`.
+- The script stops if an output file would be the same file as an input.
+
+## Output
+
+| File | Content |
+|------|---------|
+| `<R1 name>`, `<R2 name>` | Kept pairs, same file names as the inputs |
+| `STEM.rmAdapt.summary.tsv` | Header and one row: stem, R1 and R2 paths, read length, adapter option and how it was chosen, pairs in, kept and discarded, percent discarded, chelae version |
+| `STEM.rmAdapt.metrics.tsv` | chelae's own metrics |
+| `STEM.rmAdapt.json` | fastp-format report, readable by MultiQC |
+| `STEM.rmAdapt.log` | rmAdapt.sh and chelae versions, detection report, command, chelae log |
+
+`STEM` is the R1 file name without `_R1` and without the extension:
+`A_S1_L001_R1_001.fastq.gz` gives `A_S1_L001_001`.
+
+The FASTQ files get their final names only when every check passes. Until
+then they are named `.partial.<name>` in OUTDIR. If the run fails, they are
+removed. The log is kept if the run got as far as starting `chelae trim`;
+earlier failures are reported only on stderr.
+
+The script stops if a final FASTQ file, a partial file or the summary file
+already exists. A log, metrics or JSON file left by a failed run does not
+block a rerun: the log is appended to, and the other two are replaced.
+
+A warning is printed if more than 20% of pairs are discarded, or if the free
+space for OUTDIR is less than the combined size of the inputs.
+
+## Adapter kit
+
+Without `-k`, the script runs `chelae detect` on up to the first 1 million
+pairs:
+
+- R1 and R2 match the same kit: that kit is used.
+- Adapter found, but no single kit matches: the detected sequences are used
+  and a warning is printed.
+- Kit cannot be identified: the script stops with exit status 1 before it
+  writes any FASTQ output.
+
+The last case happens when too few pairs contain adapter:
+
+    ERROR: could not identify the adapter kit from the first 1,000,000 pairs of
+      /path/to/A_S1_L001_R1_001.fastq.gz
+
+Rerun with the library's kit:
+
+    rmAdapt.sh -k truseq /path/to/A_S1_L001_R1_001.fastq.gz
+
+## SLURM
+
+The script has `#SBATCH` directives in its header, so the same file runs
+directly or as a job:
+
+    sbatch rmAdapt.sh /path/to/A_S1_L001_R1_001.fastq.gz
+
+- Defaults: partitions `cpushort,cmobic_short`, 8 CPUs, 2 GB per CPU (16 GB),
+  2 hours.
+- Memory: chelae itself peaked at 0.16 GB on an 88 GB + 87 GB pair (1.18
+  billion pairs). The rest of the limit is file cache. SLURM's `MaxRSS`
+  counts that cache and always reads at the limit, so it does not show
+  what the job needs.
+- For more threads, raise the CPU count: `sbatch --cpus-per-task=16 rmAdapt.sh
+  R1`. The thread count and the memory follow it.
+- The default output directory is built from the directory you submit from.
+- The job's output goes to `rmAdapt_<job id>.out` in that directory.
+- Temporary files go in `/localscratch/soccin/rmAdapt/$SLURM_JOB_ID` (the
+  process ID replaces the job ID outside SLURM) and are removed at exit.
+- Submit real samples with `sbatch`. Do not run them on isca006.
+
+## Tests
+
+    test/run_tests.sh DATA_DIR [WORK_DIR]
+
+`DATA_DIR` holds the simulated data, which is kept outside the repository in
+`/scratch/core001/bic/socci/WORK/RmAdapt/test_data`. To build it:
+
+    test/make_test_data.sh DATA_DIR
+
+`WORK_DIR` defaults to a new directory under
+`/localscratch/soccin/rmAdapt/tests/`.
+
+## Known limits
+
+- Every pair whose insert is shorter than the read length is removed. That
+  was 5.3% of pairs in the simulation; the real figure depends on the
+  library.
+- R1 and R2 must have the same length. chelae has one minimum length for
+  both mates, so runs such as 151 + 101 do not work.
+- Single-end and interleaved input are not handled.
+- The kit is detected from the first pairs in the file (up to 1 million).
+- chelae is new: first release May 2026, version 0.3.0 from November 2026.
+  Open issue #48: an adapter dimer is not trimmed when read 1 starts at the
+  second adapter base.
+- The accuracy figures come from simulated TruSeq data with substitution
+  errors only: 3 of 52,951 adapter pairs were kept and 5 of 947,049 clean
+  pairs were lost.
+- Discarded pairs are not saved.
