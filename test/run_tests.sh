@@ -1,6 +1,7 @@
 #!/bin/bash
 # Run rmAdapt.sh on the simulated data and check the results.
 # Test numbers are those of the plan, section 9 (tests 1 to 10d).
+# Test 11 checks checkSlurmRuns.sh.
 #
 # Usage: run_tests.sh DATA_DIR [WORK_DIR]
 #   DATA_DIR  made by make_test_data.sh; only read
@@ -134,7 +135,7 @@ expect_ok() {
         bad "exit status $RC, expected 0: $(grep -m 1 'ERROR' "$OUT" || true)"
         return
     fi
-    for file in "$r1" "$r2" "$stem".rmAdapt.{summary.tsv,metrics.tsv,json,log}; do
+    for file in "$r1" "$r2" "$stem".rmAdapt.{summary.tsv,metrics.tsv,json,log,DONE}; do
         if [[ ! -s $dir/$file ]]; then
             bad "missing or empty output $file"
             return
@@ -391,6 +392,36 @@ run t10d_same -k truseq "$same/${OUTSIDE1##*/}"
 expect_text "ERROR:"
 [[ $(checksums "$WORK/t10d_same") == "$before" ]] || bad "files in the input directory changed"
 report 10d "output would be the input"
+
+# 11: checkSlurmRuns.sh, with the run logs copied to where SLURM puts them.
+# Arguments: name of the check, expected status, then checkSlurmRuns.sh arguments.
+check_runs() {
+    local want=$2
+    OUT=$WORK/$1.out
+    shift 2
+    RC=0
+    (cd "$RUN" && exec "$REPO/checkSlurmRuns.sh" "$@") >"$OUT" 2>&1 || RC=$?
+    [[ $RC -eq $want ]] || bad "exit status $RC, expected $want"
+}
+mkdir -p "$WORK/t11/SLM"
+run t11 -k truseq -o out "$OUTSIDE1" "$OUTSIDE2"
+cp "$OUT" "$RUN/SLM/rmAdapt_1.out"
+check_runs t11_done 0
+expect_text "ALL DONE: 1 of 1"
+report 11 "checkSlurmRuns.sh, one good run"
+
+run t11 --kit truseq "$WGS1"
+cp "$OUT" "$RUN/SLM/rmAdapt_2.out"
+check_runs t11_failed 1
+expect_text "FAILED      $WGS1"
+expect_text "NOT DONE: 1 of 2"
+report 11 "checkSlurmRuns.sh, one good and one failed run"
+
+printf 'a,%s;%s\nb,%s;%s\n' "$OUTSIDE1" "$OUTSIDE2" "$clean1" "$clean2" >"$RUN/list.csv"
+check_runs t11_list 1 list.csv
+expect_text "MISSING     $clean1"
+expect_text "NOT DONE: 1 of 2"
+report 11 "checkSlurmRuns.sh, list with a file never run"
 
 [[ $(find "$DATA" -printf '%p %s %T@\n' | sort) == "$data_state" ]] ||
     bad "files in $DATA changed"
