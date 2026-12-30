@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run rmAdapt.sh on the simulated data and check the results.
 # Test numbers are those of the plan, section 9 (tests 1 to 10d).
-# Test 11 checks checkSlurmRuns.sh.
+# Test 11 checks checkSlurmRuns.sh, test 12 qcReport.sh.
 #
 # Usage: run_tests.sh DATA_DIR [WORK_DIR]
 #   DATA_DIR  made by make_test_data.sh; only read
@@ -394,34 +394,94 @@ expect_text "ERROR:"
 report 10d "output would be the input"
 
 # 11: checkSlurmRuns.sh, with the run logs copied to where SLURM puts them.
-# Arguments: name of the check, expected status, then checkSlurmRuns.sh arguments.
-check_runs() {
-    local want=$2
-    OUT=$WORK/$1.out
-    shift 2
+# Arguments: script, name of the check, expected status, then script arguments.
+# SBATCH_SCRIPT_DIR is wrong on purpose, as in a job of another script.
+in_run_dir() {
+    local script=$1 want=$3
+    OUT=$WORK/$2.out
+    shift 3
     RC=0
-    (cd "$RUN" && exec "$REPO/checkSlurmRuns.sh" "$@") >"$OUT" 2>&1 || RC=$?
+    (cd "$RUN" && exec env SBATCH_SCRIPT_DIR="$WORK" "$REPO/$script" "$@") \
+        >"$OUT" 2>&1 || RC=$?
     [[ $RC -eq $want ]] || bad "exit status $RC, expected $want"
 }
 mkdir -p "$WORK/t11/SLM"
 run t11 -k truseq -o out "$OUTSIDE1" "$OUTSIDE2"
 cp "$OUT" "$RUN/SLM/rmAdapt_1.out"
-check_runs t11_done 0
+in_run_dir checkSlurmRuns.sh t11_done 0
 expect_text "ALL DONE: 1 of 1"
 report 11 "checkSlurmRuns.sh, one good run"
 
 run t11 --kit truseq "$WGS1"
 cp "$OUT" "$RUN/SLM/rmAdapt_2.out"
-check_runs t11_failed 1
+in_run_dir checkSlurmRuns.sh t11_failed 1
 expect_text "FAILED      $WGS1"
 expect_text "NOT DONE: 1 of 2"
 report 11 "checkSlurmRuns.sh, one good and one failed run"
 
 printf 'a,%s;%s\nb,%s;%s\n' "$OUTSIDE1" "$OUTSIDE2" "$clean1" "$clean2" >"$RUN/list.csv"
-check_runs t11_list 1 list.csv
+in_run_dir checkSlurmRuns.sh t11_list 1 list.csv
 expect_text "MISSING     $clean1"
 expect_text "NOT DONE: 1 of 2"
 report 11 "checkSlurmRuns.sh, list with a file never run"
+
+# 12: qcReport.sh on the runs of test 11.
+# Check that both report files exist, that no table in the HTML has more than
+# 6 rows plus header, and that every part named in the Excel file is in it.
+expect_report() {
+    local rows links
+    if [[ ! -s $RUN/rmAdapt_QC.html || ! -s $RUN/rmAdapt_QC.xlsx ]]; then
+        bad "missing or empty report"
+        return
+    fi
+    rows=$(awk '/<table/ { n = 0 } /<tr>/ { if (++n > max) max = n }
+        END { print max + 0 }' "$RUN/rmAdapt_QC.html")
+    [[ $rows -ge 2 && $rows -le 7 ]] || bad "a table in the HTML has $rows rows"
+    links=$(python3 - "$RUN/rmAdapt_QC.xlsx" <<'EOF'
+import posixpath, re, sys, zipfile
+book = zipfile.ZipFile(sys.argv[1])
+names = set(book.namelist())
+for rels in (n for n in names if n.endswith(".rels")):
+    folder = posixpath.dirname(posixpath.dirname(rels))
+    for target in re.findall(r'Target="([^"]+)"', book.read(rels).decode()):
+        part = posixpath.normpath(posixpath.join(folder, target)).lstrip("/")
+        if part not in names:
+            print(part)
+EOF
+    ) || bad "cannot read rmAdapt_QC.xlsx"
+    [[ -z $links ]] || bad "parts missing from rmAdapt_QC.xlsx: ${links//$'\n'/ }"
+}
+
+in_run_dir qcReport.sh t12_report 0
+expect_text "Runs finished:  1 of 2"
+expect_report
+report 12 "qcReport.sh, one good and one failed run"
+
+before=$(checksums "$RUN")
+in_run_dir qcReport.sh t12_again 1
+expect_text "already exists"
+[[ $(checksums "$RUN") == "$before" ]] || bad "existing files changed"
+in_run_dir qcReport.sh t12_force 0 -f
+expect_report
+report 12 "qcReport.sh, existing report kept, replaced with -f"
+
+# Copies of the good run under eight names; one log names another kit.
+good=$RUN/out/outside_S1_L001_001.rmAdapt
+RUN=$WORK/t12_many
+mkdir -p "$RUN/out"
+for i in {1..8}; do
+    for ext in summary.tsv metrics.tsv log DONE; do
+        sed "s/outside_S1/copy${i}_S1/g" "$good.$ext" \
+            >"$RUN/out/copy${i}_S1_L001_001.rmAdapt.$ext"
+    done
+done
+sed -i -E 's/(read-throughs among the first [0-9,]+ pairs:) [^;]+;/\1 truseq 1, nextera 99;/' \
+    "$RUN/out/copy8_S1_L001_001.rmAdapt.log"
+in_run_dir qcReport.sh t12_many 0
+expect_text "Runs finished:  8 of 8"
+expect_text "To check:       Adapter kit"
+expect_report
+report 12 "qcReport.sh, eight samples, one with another kit"
 
 [[ $(find "$DATA" -printf '%p %s %T@\n' | sort) == "$data_state" ]] ||
     bad "files in $DATA changed"

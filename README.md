@@ -15,12 +15,14 @@ checks chelae's base counts to confirm that no kept read was shortened.
 |--------|-----|
 | `rmAdapt.sh` | Process one R1/R2 pair, directly or as a SLURM job |
 | `checkSlurmRuns.sh` | Check that all `rmAdapt.sh` runs worked |
+| `qcReport.sh` | Write a QC report on all runs (HTML and Excel) |
 | `install_chelae.sh` | Install chelae |
 
 Typical use, from the project directory:
 
     sbatch /path/to/RmAdapt/rmAdapt.sh -k truseq /path/to/A_S1_L001_R1_001.fastq.gz
     /path/to/RmAdapt/checkSlurmRuns.sh
+    /path/to/RmAdapt/qcReport.sh
 
 ## Requirements
 
@@ -29,6 +31,8 @@ Typical use, from the project directory:
   different file names.
 - chelae 0.3.0. The script refuses any other version.
 - Bash and `/localscratch` on the node.
+- Only for `qcReport.sh`: R (tested with 4.5.1) with tidyverse, fs, glue,
+  ggiraph, patchwork, htmltools and openxlsx.
 
 ## Install chelae
 
@@ -191,12 +195,51 @@ find runs whose `-o` directory is elsewhere. It checks `rmAdapt.sh` runs, not
 other SLURM jobs. Runs made before the DONE file existed count as done if their
 `STEM.rmAdapt.log` ends with the final report.
 
+## QC report
+
+In the directory you submitted from, run:
+
+    /path/to/RmAdapt/qcReport.sh
+
+It writes two files there. About 250 runs take 10 seconds, so it does not need
+a job.
+
+| File | Content |
+|------|---------|
+| `rmAdapt_QC.html` | Checks, totals and a plot of all samples. One file that can be copied or mailed; point at a bar or dot for its numbers |
+| `rmAdapt_QC.xlsx` | Sheets `Samples`, `Flowcells` (one row per sample and flowcell), `Lanes` (one row per run, with job, node, run time and paths), `Not_done` (only if a run is not done) and `Columns`, which explains every column |
+
+| Option | Meaning | Default |
+|--------|---------|---------|
+| `-o PREFIX` | Output path without extension | `rmAdapt_QC` |
+| `-f` | Replace an existing report | stop if one exists |
+| `LIST` | File that contains the R1 paths, as for `checkSlurmRuns.sh` | none |
+
+The report makes five checks:
+
+| Check | Marked CHECK if |
+|-------|-----------------|
+| Runs finished | `checkSlurmRuns.sh` finds a run that is not done |
+| Pairs discarded | A sample lost more than 20% of its pairs |
+| Adapter kit | Less than 95% of the adapter chelae found in the first pairs is from the kit used, or a run used detected sequences instead of a kit |
+| Lanes agree | A lane is more than 2 percentage points from its sample |
+| Same settings | Runs differ in kit, read length or version |
+
+- Runs that are not done are named in the report but not counted in it.
+- The sample is the `Sample_` directory of R1, or the file name without lane if
+  there is none. The flowcell is the first directory below `FASTQ`.
+- The script stops if the same R1 was processed into two output directories,
+  because its pairs would be counted twice.
+- chelae's insert size estimate is left out. In a project of 254 runs it was 106
+  to 128 bp in every run, also in those that lost only 0.1% of pairs, so it does
+  not describe the library.
+
 ## Tests
 
     test/run_tests.sh DATA_DIR [WORK_DIR]
 
-The suite tests `rmAdapt.sh` and `checkSlurmRuns.sh`. `DATA_DIR` holds the
-simulated data. It is not in the repository, so build it first, in a
+The suite tests `rmAdapt.sh`, `checkSlurmRuns.sh` and `qcReport.sh`. `DATA_DIR`
+holds the simulated data. It is not in the repository, so build it first, in a
 directory outside the repository:
 
     test/make_test_data.sh DATA_DIR
