@@ -14,10 +14,10 @@ known limits); read it before changing behavior.
 ## Commands
 
     # Lint (required after any script change)
-    shellcheck rmAdapt.sh install_chelae.sh test/*.sh
+    shellcheck rmAdapt.sh checkSlurmRuns.sh install_chelae.sh test/*.sh
     bash -n rmAdapt.sh
 
-    # Full test suite on simulated data (27 checks, light enough for isca006)
+    # Full test suite on simulated data (30 checks, light enough for isca006)
     test/run_tests.sh /scratch/core001/bic/socci/WORK/RmAdapt/test_data
 
     # Rebuild the simulated data (only missing files are made)
@@ -62,6 +62,9 @@ equivalence safe:
 - Output is written as `.partial.<name>` in OUTDIR and renamed only after
   every check passes. Failure paths and signal traps remove the partial
   files. Existing final, partial or summary files are never overwritten.
+- `STEM.rmAdapt.DONE` is written last and is the only statement of success.
+  `checkSlurmRuns.sh` relies on it and on the `Arguments:` line that
+  `rmAdapt.sh` prints first. It must not depend on `sacct`.
 
 ## Adapter kit rules
 
