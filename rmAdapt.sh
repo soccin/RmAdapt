@@ -175,6 +175,13 @@ read_length() {
 # Arguments
 # ---------------------------------------------------------------------------
 
+# checkSlurmRuns.sh reads this line to find the R1 file of a failed run.
+if [[ " $* " != *" -h "* ]]; then
+    printf 'Arguments:' >&2
+    [[ $# -eq 0 ]] || printf ' %q' "$@" >&2
+    printf '\n' >&2
+fi
+
 KIT=
 THREADS=${SLURM_CPUS_PER_TASK:-8}
 LEVEL=1
@@ -282,6 +289,8 @@ REPORT=$OUTDIR/$STEM.rmAdapt
 SUMMARY=$REPORT.summary.tsv
 METRICS=$REPORT.metrics.tsv
 JSON=$REPORT.json
+DONE=$REPORT.DONE
+TMP_DONE=$OUTDIR/.partial.$STEM.rmAdapt.DONE
 
 for out in "$OUT_R1" "$OUT_R2"; do
     if [[ $out -ef $R1 || $out -ef $R2 ]]; then
@@ -289,13 +298,13 @@ for out in "$OUT_R1" "$OUT_R2"; do
     fi
 done
 # A failed run leaves its log, metrics and JSON. Those do not block a rerun.
-# The summary exists only after a successful run, so it does.
-for out in "$OUT_R1" "$OUT_R2" "$SUMMARY"; do
+# The summary and the DONE file exist only after a successful run, so they do.
+for out in "$OUT_R1" "$OUT_R2" "$SUMMARY" "$DONE"; do
     if [[ -e $out || -L $out ]]; then
         die "output file already exists: $out. Nothing was changed. Move it away or give another directory with -o OUTDIR."
     fi
 done
-for out in "$TMP_R1" "$TMP_R2"; do
+for out in "$TMP_R1" "$TMP_R2" "$TMP_DONE"; do
     if [[ -e $out || -L $out ]]; then
         die "partial output file already exists: $out. Another run may be writing it. If none is, remove that file and rerun."
     fi
@@ -554,6 +563,22 @@ publish() {
 }
 publish "$TMP_R1" "$OUT_R1"
 publish "$TMP_R2" "$OUT_R2"
+
+# The DONE file is the statement that the run worked, so it comes last.
+(set -o noclobber; : >"$TMP_DONE") ||
+    die "cannot create $TMP_DONE. Check the free space of $OUTDIR and rerun."
+CREATED+=("$TMP_DONE")
+{
+    printf 'SUCCESS: rmAdapt.sh v%s finished and all checks passed\n' "$RMADAPT_VERSION"
+    printf 'Date: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf 'Job: %s\n' "${SLURM_JOB_ID:-none}"
+    printf 'R1: %s\n' "$R1"
+    printf 'R2: %s\n' "$R2"
+    printf 'Pairs in: %s\n' "$PAIRS_IN"
+    printf 'Pairs kept: %s\n' "$PAIRS_KEPT"
+} >"$TMP_DONE" ||
+    die "cannot write $TMP_DONE. Check the free space of $OUTDIR and rerun."
+publish "$TMP_DONE" "$DONE"
 FINISHED=1
 
 if [[ $((PAIRS_DISCARDED * 100)) -gt $((WARN_PCT * PAIRS_IN)) ]]; then
@@ -566,4 +591,5 @@ fi
     printf 'Pairs kept:       %s\n' "$PAIRS_KEPT"
     printf 'Pairs discarded:  %s (%s%%)\n' "$PAIRS_DISCARDED" "$PCT"
     printf 'Output directory: %s\n' "$OUTDIR"
+    printf 'SUCCESS: %s\n' "$DONE"
 } | tee -a "$LOG"
