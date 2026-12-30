@@ -5,23 +5,28 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## What this is
 
 Current version: 1.0.0 (tag `v1.0.0` on `master`). The DONE file,
-`checkSlurmRuns.sh` and the `SLM/` log directory were added after that tag
-and are not released yet.
+`checkSlurmRuns.sh`, the `SLM/` log directory and `qcReport.sh` were added
+after that tag and are not released yet.
 
 `rmAdapt.sh` removes every read pair that contains adapter from paired-end
 FASTQ files. It does not trim: kept reads are byte-for-byte unchanged.
 `checkSlurmRuns.sh` reports whether all `rmAdapt.sh` runs of a directory
-worked. `README.md` is the user documentation (options, outputs, kit detection,
-known limits); read it before changing behavior.
+worked. `qcReport.sh` writes an HTML and Excel report on them. `README.md` is
+the user documentation (options, outputs, kit detection, known limits); read it
+before changing behavior.
 
 ## Commands
 
     # Lint (required after any script change)
-    shellcheck rmAdapt.sh checkSlurmRuns.sh install_chelae.sh test/*.sh
+    shellcheck rmAdapt.sh checkSlurmRuns.sh qcReport.sh install_chelae.sh test/*.sh
     bash -n rmAdapt.sh
     bash -n checkSlurmRuns.sh
+    bash -n qcReport.sh
+    Rscript -e 'lintr::lint("qcReport.R", linters = lintr::linters_with_defaults(
+      line_length_linter = lintr::line_length_linter(100),
+      object_usage_linter = NULL, object_name_linter = NULL))'
 
-    # Full test suite on simulated data (30 checks, light enough for isca006)
+    # Full test suite on simulated data (33 checks, light enough for isca006)
     test/run_tests.sh DATA_DIR
 
     # Build the simulated data (only missing files are made). Uses 16
@@ -33,6 +38,9 @@ known limits); read it before changing behavior.
 
     # Did all runs work? Run in RUN_DIR; LIST is a file with the R1 paths
     checkSlurmRuns.sh [LIST]
+
+    # QC report on all runs. Run in RUN_DIR; writes rmAdapt_QC.html and .xlsx
+    qcReport.sh [-f] [-o PREFIX] [LIST]
 
 - `run_tests.sh` has no option to run one test. Each test's run directory
   and log are `WORK_DIR/<name>/` and `WORK_DIR/<name>.out` (default
@@ -49,6 +57,8 @@ known limits); read it before changing behavior.
   suite on the same node.
 - Test 11 covers `checkSlurmRuns.sh`: a good run, a failed run, and a list
   with a file never run.
+- Test 12 covers `qcReport.sh` on the runs of test 11, and on copies of one run
+  under eight names. It fails if a table in the HTML has more than 6 rows.
 
 ## How the discard works
 
@@ -92,6 +102,27 @@ equivalence safe:
   - the log name `SLM/rmAdapt_<job id>.out`
 - Runs of v1.0.0 have no DONE file. They count as done if the last line of
   `STEM.rmAdapt.log` starts with `Output directory: `.
+
+## QC report
+
+- `qcReport.sh` checks the arguments, runs `checkSlurmRuns.sh` and points
+  `TMPDIR` at `/localscratch`, which must happen before R starts. `qcReport.R`
+  makes the report.
+- A table with more than 6 rows or columns never goes in the HTML. That is a
+  rule of the user. `html_table()` stops on a larger one; put it in the Excel
+  file, or use a plot.
+- `qcReport.R` depends on these parts of the other scripts. Change them together:
+  - the output format of `checkSlurmRuns.sh`, and its rule for a finished run
+  - the summary columns and the names of the output files of `rmAdapt.sh`
+  - the first line of a run in `STEM.rmAdapt.log` (`=== rmAdapt.sh v...`) and
+    the `Date:` line of the DONE file
+  - the level of 20 percent, `WARN_PCT` in both scripts
+  - chelae's log lines `Adapter read-throughs among the first` and `Too few
+    adapter read-throughs`, which may change with the chelae version
+- `openxlsx` writes links to drawings that do not exist. `write_excel()`
+  removes them, because openpyxl and pandas cannot open such a file.
+- After a change to the plot or the page, look at it:
+  `firefox --headless --screenshot out.png file:///path/report.html`
 
 ## Adapter kit rules
 
