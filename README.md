@@ -77,6 +77,7 @@ The part of the R1 path below its `FASTQ` directory is rebuilt under
 | `STEM.rmAdapt.summary.tsv` | Header and one row: stem, R1 and R2 paths, read length, adapter option and how it was chosen, pairs in, kept and discarded, percent discarded, chelae version |
 | `STEM.rmAdapt.metrics.tsv` | chelae's own metrics |
 | `STEM.rmAdapt.json` | fastp-format report, readable by MultiQC |
+| `STEM.rmAdapt.DONE` | Written last, only if the run worked: starts with `SUCCESS`, then date, job, inputs and counts |
 | `STEM.rmAdapt.log` | rmAdapt.sh and chelae versions, detection report, command, chelae log |
 
 `STEM` is the R1 file name without `_R1` and without the extension:
@@ -87,8 +88,8 @@ then they are named `.partial.<name>` in OUTDIR. If the run fails, they are
 removed. The log is kept if the run got as far as starting `chelae trim`;
 earlier failures are reported only on stderr.
 
-The script stops if a final FASTQ file, a partial file or the summary file
-already exists. A log, metrics or JSON file left by a failed run does not
+The script stops if a final FASTQ file, a partial file, the summary file or
+the DONE file already exists. A log, metrics or JSON file left by a failed run does not
 block a rerun: the log is appended to, and the other two are replaced.
 
 A warning is printed if more than 20% of pairs are discarded, or if the free
@@ -130,10 +131,32 @@ directly or as a job:
 - For more threads, raise the CPU count: `sbatch --cpus-per-task=16 rmAdapt.sh
   R1`. The thread count and the memory follow it.
 - The default output directory is built from the directory you submit from.
-- The job's output goes to `rmAdapt_<job id>.out` in that directory.
+- The job's output goes to `SLM/rmAdapt_<job id>.out` in that directory.
+  SLURM creates `SLM/` if it does not exist.
 - Temporary files go in `/localscratch/soccin/rmAdapt/$SLURM_JOB_ID` (the
   process ID replaces the job ID outside SLURM) and are removed at exit.
 - Submit real samples with `sbatch`. Do not run them on isca006.
+
+## Did all runs finish?
+
+In the directory you submitted from, run:
+
+    /path/to/RmAdapt/checkSlurmRuns.sh
+
+It prints one line for each R1 file that is not done, then `ALL DONE` or
+`NOT DONE` with the counts. An R1 is done if `rmAdapt.sh` wrote its DONE file.
+SLURM is not asked.
+
+Without arguments it knows only the runs that left output or a log in `SLM/`.
+It cannot see jobs still in the queue, or failed runs whose log was deleted.
+To check that every file is done, give it a file that contains the R1 paths,
+such as a sample sheet:
+
+    /path/to/RmAdapt/checkSlurmRuns.sh inputs/sample_sheet.csv
+
+It looks for output below the current directory only. `-h` explains each
+status. Runs made before the DONE file existed count as done if their
+`STEM.rmAdapt.log` ends with the final report.
 
 ## Tests
 
