@@ -8,6 +8,8 @@
 #SBATCH --time=02:00:00
 
 #
+# rmAdapt.sh v1.0.0
+#
 # Remove read pairs that contain adapter from paired-end FASTQ files.
 # Kept reads are not modified. See usage() below and README.md.
 #
@@ -18,6 +20,7 @@
 
 set -euo pipefail
 
+RMADAPT_VERSION=1.0.0
 CHELAE=${CHELAE:-/usersoftware/core001/common/RHEL_8/chelae/0.3.0/bin/chelae}
 CHELAE_VERSION=0.3.0
 KITS=(truseq nextera small-rna aviti mgi)
@@ -28,6 +31,7 @@ WARN_PCT=20             # warn when more than this percent is discarded
 SDIR=${SBATCH_SCRIPT_DIR:-$(dirname "$(readlink -f "$0")")}
 
 usage() {
+    printf 'rmAdapt.sh v%s\n\n' "$RMADAPT_VERSION"
     cat <<'EOF'
 Usage: rmAdapt.sh [-k KIT] [-t THREADS] [-c LEVEL] [-o OUTDIR] R1.fastq.gz [R2.fastq.gz]
 
@@ -439,7 +443,7 @@ command=(
 )
 
 {
-    printf '=== rmAdapt.sh %s on %s, job %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$(hostname)" "${SLURM_JOB_ID:-none}"
+    printf '=== rmAdapt.sh v%s %s on %s, job %s\n' "$RMADAPT_VERSION" "$(date '+%Y-%m-%d %H:%M:%S')" "$(hostname)" "${SLURM_JOB_ID:-none}"
     printf 'script: %s/rmAdapt.sh\n' "$SDIR"
     printf 'chelae: %s (%s)\n' "$CHELAE" "$version"
     printf 'read length: %s\n' "$READ_LEN"
