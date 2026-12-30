@@ -11,6 +11,17 @@ length set to the full read length and all other trimming turned off, so
 every pair that loses at least one base is dropped. After the run the script
 checks chelae's base counts to confirm that no kept read was shortened.
 
+| Script | Use |
+|--------|-----|
+| `rmAdapt.sh` | Process one R1/R2 pair, directly or as a SLURM job |
+| `checkSlurmRuns.sh` | Check that all `rmAdapt.sh` runs worked |
+| `install_chelae.sh` | Install chelae |
+
+Typical use, from the project directory:
+
+    sbatch /path/to/RmAdapt/rmAdapt.sh -k truseq /path/to/A_S1_L001_R1_001.fastq.gz
+    /path/to/RmAdapt/checkSlurmRuns.sh
+
 ## Requirements
 
 - Paired-end, untrimmed FASTQ with one read length, the same in R1 and R2.
@@ -41,8 +52,10 @@ there, so the step is needed only for a new version or location.
 | `-c LEVEL` | Output compression level, 1 to 12 | 1 |
 | `CHELAE` (environment) | Path to the chelae binary | `/usersoftware/core001/common/RHEL_8/chelae/0.3.0/bin/chelae` |
 
-Put all options before R1. `-h` prints the version and the usage text. The
-exit status is 0 on success, 2 for a usage error and 1 for most other
+Put all options before R1. Only the short options above exist: `--kit` is a
+usage error. `-h` prints the version and the usage text. Every other call
+first prints its arguments to stderr, so the log of a failed job names its R1
+file. The exit status is 0 on success, 2 for a usage error and 1 for most other
 failures. A run stopped by a signal exits with 128 plus the signal number.
 
 Each call handles one R1/R2 pair. Run lanes of one sample as separate calls;
@@ -77,19 +90,23 @@ The part of the R1 path below its `FASTQ` directory is rebuilt under
 | `STEM.rmAdapt.summary.tsv` | Header and one row: stem, R1 and R2 paths, read length, adapter option and how it was chosen, pairs in, kept and discarded, percent discarded, chelae version |
 | `STEM.rmAdapt.metrics.tsv` | chelae's own metrics |
 | `STEM.rmAdapt.json` | fastp-format report, readable by MultiQC |
-| `STEM.rmAdapt.log` | rmAdapt.sh and chelae versions, detection report, command, chelae log |
+| `STEM.rmAdapt.DONE` | Written last, only if the run worked: starts with `SUCCESS`, then date, job, inputs and counts |
+| `STEM.rmAdapt.log` | rmAdapt.sh and chelae versions, detection report, command, chelae log. Ends with a `SUCCESS` line if the run worked |
 
 `STEM` is the R1 file name without `_R1` and without the extension:
 `A_S1_L001_R1_001.fastq.gz` gives `A_S1_L001_001`.
 
 The FASTQ files get their final names only when every check passes. Until
 then they are named `.partial.<name>` in OUTDIR. If the run fails, they are
-removed. The log is kept if the run got as far as starting `chelae trim`;
+removed. The DONE file is written after both FASTQ files have their final
+names, so a run without one did not finish. The log is kept if the run got as far as starting `chelae trim`;
 earlier failures are reported only on stderr.
 
-The script stops if a final FASTQ file, a partial file or the summary file
-already exists. A log, metrics or JSON file left by a failed run does not
-block a rerun: the log is appended to, and the other two are replaced.
+The script stops if a final FASTQ file, a partial file, the summary file or
+the DONE file already exists. A log, metrics or JSON file left by a failed
+run does not block a rerun: the log is appended to, and the other two are
+replaced. A job killed by SLURM, for example at its time limit, may leave
+partial files. Remove them before the rerun.
 
 A warning is printed if more than 20% of pairs are discarded, or if the free
 space for OUTDIR is less than the combined size of the inputs.
@@ -130,19 +147,61 @@ directly or as a job:
 - For more threads, raise the CPU count: `sbatch --cpus-per-task=16 rmAdapt.sh
   R1`. The thread count and the memory follow it.
 - The default output directory is built from the directory you submit from.
-- The job's output goes to `rmAdapt_<job id>.out` in that directory.
+- The job's output goes to `SLM/rmAdapt_<job id>.out` in that directory.
+  SLURM creates `SLM/` if it does not exist.
 - Temporary files go in `/localscratch/soccin/rmAdapt/$SLURM_JOB_ID` (the
   process ID replaces the job ID outside SLURM) and are removed at exit.
 - Submit real samples with `sbatch`. Do not run them on isca006.
+
+## Did all runs finish?
+
+In the directory you submitted from, run:
+
+    /path/to/RmAdapt/checkSlurmRuns.sh
+
+It prints one line for each R1 file that is not done, then a total:
+
+    FAILED      /path/to/B_S2_L001_R1_001.fastq.gz  (log: ./SLM/rmAdapt_1234.out)
+    NOT DONE: 9 of 10 worked, 1 did not
+
+| Line | Meaning |
+|------|---------|
+| `ALL DONE` | Every R1 worked |
+| `FAILED` | The run reported an error, which is in the log named on the line |
+| `UNFINISHED` | The run is still going, or was killed |
+| `MISSING` | The R1 is in the list given (see below), but has no output and no log |
+
+An R1 is done if `rmAdapt.sh` wrote its DONE file. The script does not use
+`sacct` or `squeue`, so it also works after SLURM has dropped its job
+records. The exit status is 0 if all are done, 1 if any is not and 2 for a
+usage error.
+
+Without arguments it knows only the runs that left output or a log in `SLM/`.
+It cannot see jobs still in the queue, or failed runs whose log was deleted.
+To check that every file is done, give it a file that contains the R1 paths,
+such as a sample sheet:
+
+    /path/to/RmAdapt/checkSlurmRuns.sh inputs/sample_sheet.csv
+
+The list can be any text file. Every `*_R1_*.fastq.gz` or `*_R1_*.fq.gz` path
+in it is checked, and the path must be the one given to `rmAdapt.sh`.
+
+The script looks for output below the current directory only, so it does not
+find runs whose `-o` directory is elsewhere. It checks `rmAdapt.sh` runs, not
+other SLURM jobs. Runs made before the DONE file existed count as done if their
+`STEM.rmAdapt.log` ends with the final report.
 
 ## Tests
 
     test/run_tests.sh DATA_DIR [WORK_DIR]
 
-`DATA_DIR` holds the simulated data, which is kept outside the repository in
-`/scratch/core001/bic/socci/WORK/RmAdapt/test_data`. To build it:
+The suite tests `rmAdapt.sh` and `checkSlurmRuns.sh`. `DATA_DIR` holds the
+simulated data. It is not in the repository, so build it first, in a
+directory outside the repository:
 
     test/make_test_data.sh DATA_DIR
+
+The build uses 16 processes. Run it as a job with 16 CPUs, not on isca006.
 
 `WORK_DIR` defaults to a new directory under
 `/localscratch/soccin/rmAdapt/tests/`.

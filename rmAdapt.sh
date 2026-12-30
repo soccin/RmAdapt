@@ -1,6 +1,6 @@
 #!/bin/bash
 #SBATCH --job-name=rmAdapt
-#SBATCH --output=rmAdapt_%j.out
+#SBATCH --output=SLM/rmAdapt_%j.out
 #SBATCH --partition=cpushort,cmobic_short
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -12,6 +12,8 @@
 #
 # Remove read pairs that contain adapter from paired-end FASTQ files.
 # Kept reads are not modified. See usage() below and README.md.
+# A run that worked writes STEM.rmAdapt.DONE as its last step.
+# checkSlurmRuns.sh uses that file to check all runs of a directory.
 #
 # chelae has no discard option. The script sets its minimum length to the
 # full read length and turns off all other trimming, so any pair in which
@@ -47,6 +49,9 @@ modified. All reads must have the same length.
   -t THREADS   chelae worker threads. Default: SLURM_CPUS_PER_TASK, else 8.
   -c LEVEL     Output compression level, 1 to 12. Default: 1.
   -h           Print this text and exit.
+
+A run that worked writes STEM.rmAdapt.DONE in OUTDIR as its last step. To
+check all runs, run checkSlurmRuns.sh in the directory you submitted from.
 
 Environment:
   CHELAE       Path to the chelae 0.3.0 binary.
@@ -175,6 +180,14 @@ read_length() {
 # Arguments
 # ---------------------------------------------------------------------------
 
+# checkSlurmRuns.sh reads this line to find the R1 file of a failed run, so it
+# comes before any check that can stop the script.
+if [[ " $* " != *" -h "* ]]; then
+    printf 'Arguments:' >&2
+    [[ $# -eq 0 ]] || printf ' %q' "$@" >&2
+    printf '\n' >&2
+fi
+
 KIT=
 THREADS=${SLURM_CPUS_PER_TASK:-8}
 LEVEL=1
@@ -282,6 +295,8 @@ REPORT=$OUTDIR/$STEM.rmAdapt
 SUMMARY=$REPORT.summary.tsv
 METRICS=$REPORT.metrics.tsv
 JSON=$REPORT.json
+DONE=$REPORT.DONE
+TMP_DONE=$OUTDIR/.partial.$STEM.rmAdapt.DONE
 
 for out in "$OUT_R1" "$OUT_R2"; do
     if [[ $out -ef $R1 || $out -ef $R2 ]]; then
@@ -289,13 +304,14 @@ for out in "$OUT_R1" "$OUT_R2"; do
     fi
 done
 # A failed run leaves its log, metrics and JSON. Those do not block a rerun.
-# The summary exists only after a successful run, so it does.
-for out in "$OUT_R1" "$OUT_R2" "$SUMMARY"; do
+# The summary is written only after every check passes, and the DONE file only
+# after a successful run, so both do.
+for out in "$OUT_R1" "$OUT_R2" "$SUMMARY" "$DONE"; do
     if [[ -e $out || -L $out ]]; then
         die "output file already exists: $out. Nothing was changed. Move it away or give another directory with -o OUTDIR."
     fi
 done
-for out in "$TMP_R1" "$TMP_R2"; do
+for out in "$TMP_R1" "$TMP_R2" "$TMP_DONE"; do
     if [[ -e $out || -L $out ]]; then
         die "partial output file already exists: $out. Another run may be writing it. If none is, remove that file and rerun."
     fi
@@ -554,6 +570,22 @@ publish() {
 }
 publish "$TMP_R1" "$OUT_R1"
 publish "$TMP_R2" "$OUT_R2"
+
+# The DONE file is the statement that the run worked, so it comes last.
+(set -o noclobber; : >"$TMP_DONE") ||
+    die "cannot create $TMP_DONE. Check the free space of $OUTDIR and rerun."
+CREATED+=("$TMP_DONE")
+{
+    printf 'SUCCESS: rmAdapt.sh v%s finished and all checks passed\n' "$RMADAPT_VERSION"
+    printf 'Date: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+    printf 'Job: %s\n' "${SLURM_JOB_ID:-none}"
+    printf 'R1: %s\n' "$R1"
+    printf 'R2: %s\n' "$R2"
+    printf 'Pairs in: %s\n' "$PAIRS_IN"
+    printf 'Pairs kept: %s\n' "$PAIRS_KEPT"
+} >"$TMP_DONE" ||
+    die "cannot write $TMP_DONE. Check the free space of $OUTDIR and rerun."
+publish "$TMP_DONE" "$DONE"
 FINISHED=1
 
 if [[ $((PAIRS_DISCARDED * 100)) -gt $((WARN_PCT * PAIRS_IN)) ]]; then
@@ -566,4 +598,5 @@ fi
     printf 'Pairs kept:       %s\n' "$PAIRS_KEPT"
     printf 'Pairs discarded:  %s (%s%%)\n' "$PAIRS_DISCARDED" "$PCT"
     printf 'Output directory: %s\n' "$OUTDIR"
+    printf 'SUCCESS: %s\n' "$DONE"
 } | tee -a "$LOG"

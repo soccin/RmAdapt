@@ -4,27 +4,35 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Current version: 1.0.0 (tag `v1.0.0` on `master`).
+Current version: 1.0.0 (tag `v1.0.0` on `master`). The DONE file,
+`checkSlurmRuns.sh` and the `SLM/` log directory were added after that tag
+and are not released yet.
 
 `rmAdapt.sh` removes every read pair that contains adapter from paired-end
 FASTQ files. It does not trim: kept reads are byte-for-byte unchanged.
-`README.md` is the user documentation (options, outputs, kit detection,
+`checkSlurmRuns.sh` reports whether all `rmAdapt.sh` runs of a directory
+worked. `README.md` is the user documentation (options, outputs, kit detection,
 known limits); read it before changing behavior.
 
 ## Commands
 
     # Lint (required after any script change)
-    shellcheck rmAdapt.sh install_chelae.sh test/*.sh
+    shellcheck rmAdapt.sh checkSlurmRuns.sh install_chelae.sh test/*.sh
     bash -n rmAdapt.sh
+    bash -n checkSlurmRuns.sh
 
-    # Full test suite on simulated data (27 checks, light enough for isca006)
-    test/run_tests.sh /scratch/core001/bic/socci/WORK/RmAdapt/test_data
+    # Full test suite on simulated data (30 checks, light enough for isca006)
+    test/run_tests.sh DATA_DIR
 
-    # Rebuild the simulated data (only missing files are made)
+    # Build the simulated data (only missing files are made). Uses 16
+    # processes: always as a job with 16 CPUs, never on isca006
     test/make_test_data.sh DATA_DIR
 
     # Real samples: always as a job, never on isca006
     sbatch --parsable --chdir=RUN_DIR rmAdapt.sh /path/to/X_R1_001.fastq.gz
+
+    # Did all runs work? Run in RUN_DIR; LIST is a file with the R1 paths
+    checkSlurmRuns.sh [LIST]
 
 - `run_tests.sh` has no option to run one test. Each test's run directory
   and log are `WORK_DIR/<name>/` and `WORK_DIR/<name>.out` (default
@@ -36,8 +44,11 @@ known limits); read it before changing behavior.
 - The expected counts in `run_tests.sh` (947,047 kept of 1,000,000; 3
   missed; 5 clean pairs lost) hold only for data made with `PROCS=16` in
   `make_test_data.sh`. The simulation seeds depend on the shard count.
-- The test data and real-data run directories are outside the repository,
-  in `/scratch/core001/bic/socci/WORK/RmAdapt/{test_data,test_real}`.
+- The test data is not in the repository and has no permanent copy. Build it
+  in a directory outside the repository. If that is `/localscratch`, run the
+  suite on the same node.
+- Test 11 covers `checkSlurmRuns.sh`: a good run, a failed run, and a list
+  with a file never run.
 
 ## How the discard works
 
@@ -61,7 +72,26 @@ equivalence safe:
   what catches short reads deeper in the file.
 - Output is written as `.partial.<name>` in OUTDIR and renamed only after
   every check passes. Failure paths and signal traps remove the partial
-  files. Existing final, partial or summary files are never overwritten.
+  files. Existing final, partial, summary or DONE files are never
+  overwritten.
+
+## How success is recorded
+
+- `STEM.rmAdapt.DONE` is written last, after both FASTQ files have their
+  final names. The summary is written before the renames, so a summary
+  without a DONE file does not mean success.
+- `checkSlurmRuns.sh` must not use `sacct`. That is a decision by the user:
+  the script itself has to state that it worked.
+- `checkSlurmRuns.sh` depends on these parts of `rmAdapt.sh`. Change both
+  scripts together:
+  - the `Arguments:` line, printed first on stderr, which names the R1 file
+    of a failed run
+  - `SUCCESS: ` at the start of the last line of the output
+  - `ERROR:` in the output of a failed run
+  - the R1 path in column 2 of the summary
+  - the log name `SLM/rmAdapt_<job id>.out`
+- Runs of v1.0.0 have no DONE file. They count as done if the last line of
+  `STEM.rmAdapt.log` starts with `Output directory: `.
 
 ## Adapter kit rules
 
